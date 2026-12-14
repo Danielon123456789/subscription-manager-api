@@ -8,11 +8,13 @@ from app.modules.groups.service import (
     get_group,
     add_member_from_invitation,
 )
+from app.modules.auth.schemas import UserCreate, RegisterResponse
 from app.models.group_member import GroupRole, GroupMember
+from app.modules.auth.service import register
 from app.modules.auth.repository import get_by_id
 from datetime import datetime, timezone, timedelta
 from app.models.invitation import StatusInvitation
-
+from app.modules.invitations import schemas
 import secrets
 
 
@@ -45,6 +47,27 @@ def create_invitation(
         context={"group_name": group.name, "inviter_name": inviter_name},
     )
     return invitation
+
+
+def register_from_invitation(
+    db: Session, token: str, register_data: schemas.InvitationRegister
+) -> RegisterResponse:
+    invitation = repository.get_invitation_by_token(db=db, token=token)
+
+    if invitation is None:
+        raise exceptions.InvitationNotFoundError("Invitation not found")
+
+    if invitation.expires_at < datetime.now(timezone.utc):
+        raise exceptions.InvitationAlreadyExpiredError("Invitation has expired")
+
+    if invitation.status != StatusInvitation.PENDING:
+        raise exceptions.InvitationAlreadyUsedError("Invitation already used")
+
+    user = UserCreate(email=invitation.email, password=register_data.password)
+
+    user_register = register(db=db, user_data=user)
+
+    return user_register
 
 
 def accept(db: Session, token: str, user_id: int) -> GroupMember:

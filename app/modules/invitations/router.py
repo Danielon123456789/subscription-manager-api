@@ -7,6 +7,9 @@ from app.modules.invitations import schemas
 from app.modules.invitations import service
 from app.modules.invitations import exceptions
 from app.modules.groups.schemas import GroupMemberResponse
+from app.modules.auth.schemas import RegisterResponse
+from app.modules.invitations.schemas import InvitationRegister
+from app.modules.auth.exceptions import EmailAlreadyRegisteredError
 
 from app.core.exceptions import InsufficientPermissionError
 from app.modules.groups.exceptions import GroupNotFoundError, GroupAlreadyMemberError
@@ -36,6 +39,25 @@ def group_invitation_create_endpoint(
         raise HTTPException(status_code=404, detail=str(e)) from e
     except InsufficientPermissionError as e:
         raise HTTPException(status_code=403, detail=str(e)) from e
+
+
+@router.post("/invitations/{token}/register", status_code=201)
+def invitation_register_endpoint(
+    token: str, register_data: InvitationRegister, db: Session = Depends(get_db)
+) -> RegisterResponse:
+    try:
+        new_user = service.register_from_invitation(
+            db=db, token=token, register_data=register_data
+        )
+        return new_user
+    except EmailAlreadyRegisteredError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except exceptions.InvitationNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except exceptions.InvitationAlreadyExpiredError as e:
+        raise HTTPException(status_code=410, detail=str(e)) from e
+    except exceptions.InvitationAlreadyUsedError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
 
 
 @router.post("/invitations/{token}/accept", status_code=200)
